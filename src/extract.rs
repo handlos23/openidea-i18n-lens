@@ -11,6 +11,31 @@ use crate::source::SourceReference;
 
 const MAX_STRING_CHARS: usize = 500;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CandidateContext {
+    Literal,
+    JsxAttribute,
+    JsxText,
+}
+
+impl CandidateContext {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Literal => "literal",
+            Self::JsxAttribute => "jsx-attribute",
+            Self::JsxText => "jsx-text",
+        }
+    }
+
+    pub fn parse(value: Option<&str>) -> Self {
+        match value {
+            Some("jsx-attribute") => Self::JsxAttribute,
+            Some("jsx-text") => Self::JsxText,
+            _ => Self::Literal,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HardcodedCandidate {
     pub value: String,
@@ -18,11 +43,12 @@ pub struct HardcodedCandidate {
     pub token_start: usize,
     pub token_end: usize,
     pub range: Range,
-    pub jsx_text: bool,
+    pub context: CandidateContext,
 }
 
 pub fn candidate_at(
     text: &str,
+    language: &str,
     cursor: usize,
     translation_references: &[SourceReference],
 ) -> Option<HardcodedCandidate> {
@@ -60,8 +86,9 @@ pub fn candidate_at(
                 && !in_translation_key
                 && quote <= cursor
                 && cursor <= literal.next
-                && is_extractable(text, quote, &literal)
+                && is_extractable(text, language, quote, &literal)
             {
+                let context = literal_context(text, quote);
                 let raw = &text[literal.content_start..literal.content_end];
                 let value = openidea_plugin::text::unescape_json(raw);
                 let line_index = LineIndex::new(text);
@@ -73,7 +100,7 @@ pub fn candidate_at(
                         line_index.position(text, quote),
                         line_index.position(text, literal.next),
                     ),
-                    jsx_text: false,
+                    context,
                 });
             }
             index = literal.next.max(quote + 1);
@@ -81,10 +108,16 @@ pub fn candidate_at(
         }
         index += 1;
     }
-    found.or_else(|| jsx_text_candidate_at(text, cursor))
+    found.or_else(|| jsx_text_candidate_at(text, language, cursor))
 }
 
-fn jsx_text_candidate_at(text: &str, cursor: usize) -> Option<HardcodedCandidate> {
+fn jsx_text_candidate_at(text: &str, language: &str, cursor: usize) -> Option<HardcodedCandidate> {
+    if !matches!(
+        language,
+        "javascriptreact" | "typescriptreact" | "vue" | "svelte"
+    ) {
+        return None;
+    }
     let open_start = text[..cursor].rfind('<')?;
     let opening = &text[open_start..];
     if opening.starts_with("</") || opening.starts_with("<!--") {
@@ -131,7 +164,7 @@ fn jsx_text_candidate_at(text: &str, cursor: usize) -> Option<HardcodedCandidate
             line_index.position(text, start),
             line_index.position(text, end),
         ),
-        jsx_text: true,
+        context: CandidateContext::JsxText,
     })
 }
 
@@ -206,7 +239,7 @@ fn scan_literal(text: &str, start: usize) -> Literal {
     }
 }
 
-fn is_extractable(text: &str, quote: usize, literal: &Literal) -> bool {
+fn is_extractable(text: &str, language: &str, quote: usize, literal: &Literal) -> bool {
     let value =
         openidea_plugin::text::unescape_json(&text[literal.content_start..literal.content_end]);
     if !acceptable_value(&value) {
@@ -256,12 +289,40 @@ fn is_extractable(text: &str, quote: usize, literal: &Literal) -> bool {
         return false;
     }
 
-    if let Some(attribute) = jsx_attribute(before)
-        && is_technical_attribute(&attribute)
+    if inside_markup_tag(text, quote)
+        && let Some(attribute) = jsx_attribute(before)
     {
-        return false;
+        if is_technical_attribute(&attribute) {
+            return false;
+        }
+        // JSX attributes need an expression container. Vue/Svelte need a
+        // different binding form (and possibly an attribute-name rewrite), so
+        // v0.2 declines those instead of producing invalid template syntax.
+        if !matches!(language, "javascriptreact" | "typescriptreact") {
+            return false;
+        }
     }
     true
+}
+
+fn literal_context(text: &str, quote: usize) -> CandidateContext {
+    if inside_markup_tag(text, quote) && jsx_attribute(text[..quote].trim_end()).is_some() {
+        CandidateContext::JsxAttribute
+    } else {
+        CandidateContext::Literal
+    }
+}
+
+fn inside_markup_tag(text: &str, offset: usize) -> bool {
+    let Some(last_open) = text[..offset].rfind('<') else {
+        return false;
+    };
+    let last_close = text[..offset].rfind('>');
+    if last_close.is_some_and(|close| close > last_open) {
+        return false;
+    }
+    let opening = &text[last_open..];
+    !opening.starts_with("</") && !opening.starts_with("<!--")
 }
 
 fn acceptable_value(value: &str) -> bool {
@@ -419,6 +480,23 @@ pub fn default_key(value: &str) -> String {
     format!("extracted.{slug}")
 }
 
+pub fn replacement(
+    language: &str,
+    context: CandidateContext,
+    expression: &str,
+    quoted_key: &str,
+) -> String {
+    let call = format!("{expression}({quoted_key})");
+    match context {
+        CandidateContext::Literal => call,
+        CandidateContext::JsxAttribute => format!("{{{call}}}"),
+        CandidateContext::JsxText if language == "vue" => {
+            format!("{{{{ {call} }}}}")
+        }
+        CandidateContext::JsxText => format!("{{{call}}}"),
+    }
+}
+
 pub fn call_expression(language: &str, text: &str, offset: usize) -> &'static str {
     if matches!(language, "vue" | "svelte") && !inside_script(text, offset) {
         return "$t";
@@ -461,7 +539,7 @@ const g = <div data-testid="submit" />;
         for needle in ["Save changes", "hello", "Enter your name"] {
             let offset = source.find(needle).unwrap();
             assert!(
-                candidate_at(source, offset, &refs).is_some(),
+                candidate_at(source, "typescriptreact", offset, &refs).is_some(),
                 "expected candidate {needle}"
             );
         }
@@ -474,7 +552,7 @@ const g = <div data-testid="submit" />;
         ] {
             let offset = source.find(needle).unwrap();
             assert!(
-                candidate_at(source, offset, &refs).is_none(),
+                candidate_at(source, "typescriptreact", offset, &refs).is_none(),
                 "unexpected candidate {needle}"
             );
         }
@@ -485,24 +563,42 @@ const g = <div data-testid="submit" />;
         let source = "const x = t('common.save');\n// const y = 'Commented text';";
         let refs = crate::source::scan_references(source);
         let offset = source.find("common.save").unwrap();
-        assert!(candidate_at(source, offset, &refs).is_none());
+        assert!(candidate_at(source, "typescriptreact", offset, &refs).is_none());
         let offset = source.find("Commented text").unwrap();
-        assert!(candidate_at(source, offset, &refs).is_none());
+        assert!(candidate_at(source, "typescriptreact", offset, &refs).is_none());
     }
 
     #[test]
     fn finds_raw_jsx_and_vue_text() {
         let source = "const view = <button>Save changes</button>;";
         let offset = source.find("Save changes").unwrap();
-        let candidate = candidate_at(source, offset, &[]).unwrap();
-        assert!(candidate.jsx_text);
+        let candidate = candidate_at(source, "typescriptreact", offset, &[]).unwrap();
+        assert_eq!(candidate.context, CandidateContext::JsxText);
         assert_eq!(candidate.value, "Save changes");
 
         let source = "<template><span>用户名称</span></template>";
         let offset = source.find("用户名称").unwrap();
-        let candidate = candidate_at(source, offset, &[]).unwrap();
-        assert!(candidate.jsx_text);
+        let candidate = candidate_at(source, "vue", offset, &[]).unwrap();
+        assert_eq!(candidate.context, CandidateContext::JsxText);
         assert_eq!(candidate.value, "用户名称");
+    }
+
+    #[test]
+    fn marks_jsx_attributes_and_declines_vue_attributes() {
+        let source = r#"const C = () => <input placeholder="Enter your name" />;"#;
+        let offset = source.find("Enter your name").unwrap();
+        let candidate = candidate_at(source, "typescriptreact", offset, &[]).unwrap();
+        assert_eq!(candidate.context, CandidateContext::JsxAttribute);
+        assert_eq!(
+            replacement(
+                "typescriptreact",
+                candidate.context,
+                "t",
+                r#""extracted.name""#
+            ),
+            r#"{t("extracted.name")}"#
+        );
+        assert!(candidate_at(source, "vue", offset, &[]).is_none());
     }
 
     #[test]

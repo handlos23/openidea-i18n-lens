@@ -1190,6 +1190,23 @@ pub fn rename_key(path: &str, text: &str, old_key: &str, new_key: &str) -> Resul
         return Err(format!("key not found: {old_key}"));
     }
 
+    let destination_exists = document.entries.iter().any(|entry| entry.key == new_key)
+        || match document.format {
+            LocaleFormat::Json | LocaleFormat::Arb | LocaleFormat::Yaml => {
+                document.has_object(new_key)
+                    || document.entries.iter().any(|entry| {
+                        entry
+                            .key
+                            .strip_prefix(new_key)
+                            .is_some_and(|rest| rest.starts_with('.'))
+                    })
+            }
+            LocaleFormat::Properties => false,
+        };
+    if destination_exists {
+        return Err(format!("destination key already exists: {new_key}"));
+    }
+
     let replacement = match document.format {
         LocaleFormat::Properties => properties_escape(new_key, true),
         LocaleFormat::Json | LocaleFormat::Arb => {

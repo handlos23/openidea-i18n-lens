@@ -93,7 +93,7 @@ Ordinary indexing and editing are local. Network access happens only for the exp
 - Properties support targets conventional resource bundles; advanced syntax may be parsed conservatively.
 - Renaming a nested JSON/YAML key currently keeps its parent prefix. Moving `common.save` to `user.save` is rejected rather than performing an unsafe structural move. Properties keys are flat and can be renamed arbitrarily.
 - Table row deletion is intentionally blocked because source references would need separate review.
-- Extraction handles quoted string literals and plain JSX/Vue text nodes. It chooses an existing `$t`/`i18n.t` call when possible and otherwise emits `t("key")`; it does not automatically add imports or React hooks, so `t` must already be in scope or be added manually.
+- Extraction handles quoted string literals, JSX attributes and plain JSX/Vue text nodes. Vue/Svelte attributes are currently declined because their binding syntax requires an attribute-name rewrite. Extraction chooses an existing `$t`/`i18n.t` call when possible and otherwise emits `t("key")`; it does not automatically add imports or React hooks, so `t` must already be in scope or be added manually.
 - Runtime-constructed keys, concatenated strings and template literals containing `${...}` are skipped.
 - Missing-key diagnostics mean “not found in the selected namespace or, without a namespace qualifier, in any indexed namespace”; they do not report per-locale completeness.
 - Very large projects are bounded: at most 5,000 entries per locale file, 64 locale files, 20,000 indexed targets and 400 source files during a project-wide rename.

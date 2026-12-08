@@ -1,13 +1,13 @@
 id = "handlos23.i18n-lens"
 name = "i18n Lens"
-version = "0.2.0"
+version = "0.2.1"
 description = """i18n Lens brings i18next, vue-i18n, Flutter ARB, YAML and Java Properties translation-key tools to OpenIDEA.
 
 - Complete nested keys from JSON, ARB, YAML and Properties locale files while typing in t(), $t(), i18n.t() or <Trans i18nKey>.
 - Hover a key to see translations and Go to Definition jumps to every matching locale.
 - Warn when a statically referenced key is missing, then create it in all matching locale files with a quick fix.
 - Rename a key across all locale files and project source references from the editor or Translation Table.
-- Extract hardcoded string literals into t("...") calls and locale entries.
+- Extract hardcoded strings into t("...") calls and locale entries, including JSX attributes and template text.
 - Browse and edit translations in a native key/locale table, with row-level missing-value machine translation.
 - Understands locales/, i18n/, l10n/, lang/, translations/, messages/ and similar conventional directories.
 - Preserves unrelated formatting and comments for common edits; caches the locale index briefly and provides Refresh Translation Index.
@@ -15,7 +15,9 @@ description = """i18n Lens brings i18next, vue-i18n, Flutter ARB, YAML and Java 
 v0.2 does not modify source or locale files until you accept a quick fix, run a rename/extraction, or edit a table cell. Machine translation is optional and only starts after you explicitly confirm a row action; source text is then sent to the configured DeepL-compatible endpoint."""
 authors = ["handlos23"]
 license = "MIT"
-change-notes = """0.2.0 — Adds missing-key quick fixes, project-wide batch rename, hardcoded-string extraction, YAML/ARB/Properties indexing, an editable translation table and optional explicit DeepL-compatible machine translation.
+change-notes = """0.2.1 — Fix JSX attribute extraction syntax, reject rename destination collisions in every locale before any writes, and preserve full-length values in editable table cells.
+
+0.2.0 — Adds missing-key quick fixes, project-wide batch rename, hardcoded-string extraction, YAML/ARB/Properties indexing, an editable translation table and optional explicit DeepL-compatible machine translation.
 
 0.1.0 — Initial release: JSON locale indexing, key completion, translation hover, Go to Definition, missing-key diagnostics, namespace prefixes and a manual index-refresh command."""
 categories = ["tools"]

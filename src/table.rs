@@ -119,7 +119,7 @@ impl TableModel {
 
     pub fn display_cell(row: &TableRow, column: usize) -> String {
         match row.values.get(column) {
-            Some(Some(value)) => value.chars().take(500).collect(),
+            Some(Some(value)) => value.clone(),
             Some(None) | None => String::new(),
         }
     }

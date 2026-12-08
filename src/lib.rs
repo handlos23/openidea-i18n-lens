@@ -591,7 +591,7 @@ impl Providers for I18nLens {
             }
         }
 
-        if let Some(candidate) = candidate_at(&doc.text, cursor, &references) {
+        if let Some(candidate) = candidate_at(&doc.text, &doc.language, cursor, &references) {
             actions.push(code_action(
                 tr(
                     "Extract hardcoded string to i18n Lens",
@@ -604,7 +604,7 @@ impl Providers for I18nLens {
                     "start": candidate.token_start,
                     "end": candidate.token_end,
                     "value": candidate.value,
-                    "jsxText": candidate.jsx_text,
+                    "context": candidate.context.as_str(),
                 }),
             ));
         }
@@ -681,10 +681,9 @@ impl Providers for I18nLens {
                     .and_then(|value| value.as_str())
                     .unwrap_or("")
                     .to_owned();
-                let jsx_text = data
-                    .get("jsxText")
-                    .and_then(|value| value.as_bool())
-                    .unwrap_or(false);
+                let context = extract::CandidateContext::parse(
+                    data.get("context").and_then(|value| value.as_str()),
+                );
                 if start >= end || end > doc.text.len() {
                     return Err(Error::Stale);
                 }
@@ -712,15 +711,8 @@ impl Providers for I18nLens {
                     create_key_changes(&project, &index.locale_files, &key, &original)?;
                 let expression = extract::call_expression(&doc.language, &doc.text, start);
                 let quoted_key = serde_json::to_string(&key).unwrap_or_else(|_| "\"key\"".into());
-                let replacement = if jsx_text {
-                    if doc.language == "vue" {
-                        format!("{{{{ {expression}({quoted_key}) }}}}")
-                    } else {
-                        format!("{{{expression}({quoted_key})}}")
-                    }
-                } else {
-                    format!("{expression}({quoted_key})")
-                };
+                let replacement =
+                    extract::replacement(&doc.language, context, expression, &quoted_key);
                 let new_source =
                     crate::locale::apply_byte_edits(&doc.text, vec![(start, end, replacement)]);
                 changes.push(FileChange {
@@ -1291,5 +1283,105 @@ mod tests {
         assert_eq!(changes.len(), 1);
         assert!(changes[0].path.ends_with("common.json"));
         assert!(changes[0].new_text.contains("\"new\""));
+    }
+
+    #[test]
+    fn jsx_attribute_extraction_preserves_attribute_syntax() {
+        let _host = setup();
+        let mut plugin = I18nLens::default();
+        let source = r#"const C = () => <input placeholder="Enter your name" />;"#;
+        let doc = document("/project/src/component.tsx", "typescriptreact", source);
+        let at = position_of(source, "Enter your name");
+        let action = plugin
+            .code_actions(&doc, Range::new(at, at))
+            .into_iter()
+            .find(|action| action.title.contains("Extract hardcoded"))
+            .unwrap();
+        _host.answer_next_prompt(Some(&["extracted.name"]));
+
+        let resolved = plugin.resolve_code_action(&doc, action).unwrap();
+        let (_, edits) = resolved
+            .edits
+            .iter()
+            .find(|(path, _)| path.ends_with("component.tsx"))
+            .unwrap();
+        let edit = &edits[0];
+        assert_eq!(edit.text, r#"{t("extracted.name")}"#);
+        let start = text::offset(source, edit.range.start).unwrap();
+        let end = text::offset(source, edit.range.end).unwrap();
+        let mut new_source = source[..start].to_owned();
+        new_source.push_str(&edit.text);
+        new_source.push_str(&source[end..]);
+        assert!(new_source.contains(r#"placeholder={t("extracted.name")}"#));
+        assert!(!new_source.contains("placeholder=t("));
+    }
+
+    #[test]
+    fn table_rename_collision_is_rejected_before_any_write() {
+        let text = r#"{"save":"Save","cancel":"Cancel"}"#;
+        let host = MockHost::install().with_capabilities(&["project.read"]);
+        host.add_file("locales/en/translation.json", text);
+        let mut plugin = I18nLens::default();
+        let invocation = host.invocation();
+        let project = invocation.project().unwrap();
+        let model = plugin.load_table_model(&project).unwrap();
+        let row = model.rows.iter().position(|row| row.key == "save").unwrap() as u32;
+
+        let result = plugin.handle(
+            "translations",
+            ViewEvent::Cell {
+                row,
+                column: 0,
+                value: "cancel".into(),
+            },
+            &invocation,
+        );
+        assert!(result.is_err(), "colliding rename must fail");
+        let after = project
+            .read_file("/project/locales/en/translation.json")
+            .unwrap();
+        assert_eq!(after, text, "failed rename must not mutate the file");
+    }
+
+    #[test]
+    fn long_table_values_are_editable_without_truncation() {
+        let long = "x".repeat(567);
+        let text = serde_json::json!({"long": long}).to_string();
+        let host = MockHost::install().with_capabilities(&[
+            "project.read",
+            "project.write",
+            "editor.read",
+            "editor.write",
+        ]);
+        host.add_file("locales/en/translation.json", &text);
+        host.open_editor(
+            "/project/locales/en/translation.json",
+            "json",
+            &text,
+            &[(0, 0, 0, 0)],
+        );
+        let mut plugin = I18nLens::default();
+        let invocation = host.invocation();
+        let view = plugin.render("translations", None, &invocation).unwrap();
+        let Body::Table(table) = view.body else {
+            panic!("expected table");
+        };
+        assert_eq!(table.rows[0][1], long);
+
+        plugin
+            .handle(
+                "translations",
+                ViewEvent::Cell {
+                    row: 0,
+                    column: 1,
+                    value: format!("{long}!"),
+                },
+                &invocation,
+            )
+            .unwrap();
+        let edited = host.editor_text();
+        let document =
+            parse_locale_document("/project/locales/en/translation.json", &edited).unwrap();
+        assert_eq!(document.entries[0].value, format!("{long}!"));
     }
 }
