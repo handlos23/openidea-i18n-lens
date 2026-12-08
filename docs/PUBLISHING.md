@@ -1,6 +1,6 @@
 # Publishing i18n Lens
 
-This checklist is for the maintainer. Do not publish until the release has been exercised in a real OpenIDEA window, not only through `MockHost` tests.
+This checklist is for the maintainer. Automated tests and package validation do not replace exercising editing actions in a real OpenIDEA window.
 
 ## 1. Release checks
 
@@ -10,35 +10,36 @@ This checklist is for the maintainer. Do not publish until the release has been 
 
    ```bash
    cargo fmt --check
-   cargo check --all-targets
+   cargo test --all-targets
    cargo clippy --all-targets -- -D warnings
-   cargo test
    openidea-plugin check .
    openidea-plugin build
    ```
 
 4. Link the plugin and test in OpenIDEA:
-   - Open a project with `locales/en.json` and `locales/zh-CN.json`.
-   - Verify completion in `t()`, `$t()`, `i18n.t()` and `<Trans i18nKey>`.
-   - Verify hover, Go to Definition and missing-key diagnostics.
-   - Test a `common:` namespace file under `locales/en/common.json`.
-   - Test an incomplete JSON file and an incomplete string while typing.
-   - Run **Tools › i18n Lens: Refresh Translation Index**.
-   - Review the permission prompt: only `project.read` should be requested.
+   - Open a project with JSON/YAML/ARB/Properties locale files.
+   - Verify completion, hover, definition and diagnostics.
+   - Apply a missing-key quick fix and verify both open and closed locale files.
+   - Rename a key and check locale files plus source references.
+   - Extract quoted and JSX/Vue text.
+   - Edit cells, add a key and rename a row in the Translation Table.
+   - If machine translation is used, verify the explicit host/API-key consent and review the translated values.
+   - Review the permission prompt: `project.read`, `project.write`, `editor.read` and `editor.write` are required; `net:ask` and `secrets` are optional.
 
 ## 2. Sign and package
 
 Reuse the private key for the existing `handlos23` publisher. Keep it outside the repository and never commit it.
 
 ```bash
+VERSION=0.2.0
 openidea-plugin build
 openidea-plugin pack . \
   --key /secure/path/to/handlos23.key \
   --publisher handlos23 \
-  --out dist/handlos23.i18n-lens-0.1.0.oiplugin
+  --out "dist/handlos23.i18n-lens-$VERSION.oiplugin"
 
-openidea-plugin check dist/handlos23.i18n-lens-0.1.0.oiplugin
-sha256sum dist/handlos23.i18n-lens-0.1.0.oiplugin
+openidea-plugin check "dist/handlos23.i18n-lens-$VERSION.oiplugin"
+sha256sum "dist/handlos23.i18n-lens-$VERSION.oiplugin"
 ```
 
 ## 3. GitHub release
@@ -49,24 +50,21 @@ The expected public repository is:
 https://github.com/handlos23/openidea-i18n-lens
 ```
 
-Push the source without `target/`, `dist/`, `.openidea/` or private keys, tag `v0.1.0`, and attach the signed `.oiplugin` package to the GitHub Release.
+Push the source without `target/`, `dist/`, `.openidea/` or private keys, tag `v<version>`, and attach the signed `.oiplugin` package to the GitHub Release.
 
 ## 4. Community registry
 
-Add `plugins/handlos23.i18n-lens.toml` to a fork of <https://github.com/l0ng-ai/openidea-plugins>:
+Update `plugins/handlos23.i18n-lens.toml` in the registry worktree. Keep the existing versions and prepend/append the new fixed version:
 
 ```toml
-repository = "https://github.com/handlos23/openidea-i18n-lens"
-suggest = ["package.json"]
-
 [[versions]]
-version = "0.1.0"
-package = "https://github.com/handlos23/openidea-i18n-lens/releases/download/v0.1.0/handlos23.i18n-lens-0.1.0.oiplugin"
+version = "0.2.0"
+package = "https://github.com/handlos23/openidea-i18n-lens/releases/download/v0.2.0/handlos23.i18n-lens-0.2.0.oiplugin"
 sha256 = "<package SHA-256>"
 ```
 
-The `handlos23` publisher already exists; do not add it again unless the signing key has changed. Open a pull request and wait for registry CI and maintainer review.
+The `handlos23` publisher already exists; do not add it again unless the signing key has changed. Open or update the registry pull request and wait for registry CI and maintainer review.
 
 ## 5. Review notes
 
-i18n Lens reads project files but never writes them, runs no process, makes no network requests, and stores no data outside OpenIDEA's normal plugin lifetime. Its README explains the locale-directory heuristics and current limitations.
+i18n Lens reads project files to build its index. It writes locale/source files only after explicit user actions such as quick fixes, rename, extraction or table edits. Machine translation is optional, requires a separately approved network host and DeepL secret, and never runs during indexing or provider requests.

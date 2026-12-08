@@ -1,30 +1,37 @@
 id = "handlos23.i18n-lens"
 name = "i18n Lens"
-version = "0.1.0"
-description = """i18n Lens brings i18next and vue-i18n translation-key tools to OpenIDEA.
+version = "0.2.0"
+description = """i18n Lens brings i18next, vue-i18n, Flutter ARB, YAML and Java Properties translation-key tools to OpenIDEA.
 
-- Complete nested keys from JSON locale files while typing in t(), $t(), i18n.t() or <Trans i18nKey>.
-- Hover a key to see its translations in every detected locale.
-- Go to Definition jumps to the key in its JSON locale file.
-- Warn when a statically referenced key is missing from every locale.
-- Understands locales/, i18n/, lang/, translations/ and similar conventional directories, including public/locales/<locale>/<namespace>.json.
-- Caches the locale index for a few seconds and provides a manual Refresh Translation Index command.
+- Complete nested keys from JSON, ARB, YAML and Properties locale files while typing in t(), $t(), i18n.t() or <Trans i18nKey>.
+- Hover a key to see translations and Go to Definition jumps to every matching locale.
+- Warn when a statically referenced key is missing, then create it in all matching locale files with a quick fix.
+- Rename a key across all locale files and project source references from the editor or Translation Table.
+- Extract hardcoded string literals into t("...") calls and locale entries.
+- Browse and edit translations in a native key/locale table, with row-level missing-value machine translation.
+- Understands locales/, i18n/, l10n/, lang/, translations/, messages/ and similar conventional directories.
+- Preserves unrelated formatting and comments for common edits; caches the locale index briefly and provides Refresh Translation Index.
 
-v0.1 supports JSON language packs, dot-separated nested keys, and JavaScript, TypeScript, JSX/TSX, Vue and Svelte files. It does not modify locale files, send data over the network, run processes or request editor-write access."""
+v0.2 does not modify source or locale files until you accept a quick fix, run a rename/extraction, or edit a table cell. Machine translation is optional and only starts after you explicitly confirm a row action; source text is then sent to the configured DeepL-compatible endpoint."""
 authors = ["handlos23"]
 license = "MIT"
-change-notes = """0.1.0 — Initial release: JSON locale indexing, key completion, translation hover, Go to Definition, missing-key diagnostics, namespace prefixes and a manual index-refresh command."""
+change-notes = """0.2.0 — Adds missing-key quick fixes, project-wide batch rename, hardcoded-string extraction, YAML/ARB/Properties indexing, an editable translation table and optional explicit DeepL-compatible machine translation.
+
+0.1.0 — Initial release: JSON locale indexing, key completion, translation hover, Go to Definition, missing-key diagnostics, namespace prefixes and a manual index-refresh command."""
 categories = ["tools"]
 icon = "icon.svg"
-engines.openidea = "^1.4"
+engines.openidea = "^1.5"
 wasm = "dist/plugin.wasm"
-activation = ["on-command:*"]
+activation = ["on-view:translations", "on-command:*"]
 
 [capabilities]
-required = ["project.read"]
+required = ["project.read", "project.write", "editor.read", "editor.write"]
+# Only used by the explicit Translate missing action. The first request to a
+# new HTTPS host asks the user; the API key stays in the system keychain.
+optional = ["net:ask", "secrets"]
 
 [[contributes.providers]]
-kinds = ["completion", "definition", "hover", "diagnostics"]
+kinds = ["completion", "definition", "hover", "diagnostics", "code-actions"]
 languages = ["javascript", "typescript", "javascriptreact", "typescriptreact", "vue", "svelte"]
 
 [[contributes.commands]]
@@ -32,6 +39,38 @@ id = "refresh"
 title = "i18n Lens: Refresh Translation Index"
 category = "i18n Lens"
 
+[[contributes.commands]]
+id = "rename"
+title = "i18n Lens: Rename Key Across Locales"
+category = "i18n Lens"
+
+[[contributes.commands]]
+id = "table"
+title = "i18n Lens: Open Translation Table"
+category = "i18n Lens"
+
 [[contributes.menus]]
 menu = "tools"
 command = "refresh"
+
+[[contributes.menus]]
+menu = "tools"
+command = "rename"
+
+[[contributes.menus]]
+menu = "tools"
+command = "table"
+
+[[contributes.views]]
+id = "translations"
+title = "Translation Table"
+icon = "icon.svg"
+location = "right"
+
+[contributes.settings]
+schema = "settings.schema.json"
+
+[[contributes.secrets]]
+name = "deepl-api-key"
+label = "DeepL API key"
+description = "Used only when you explicitly translate a table row. The plugin cannot read this key; the IDE inserts it into the Authorization header."

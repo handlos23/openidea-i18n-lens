@@ -1,0 +1,10 @@
+{
+  "properties": {
+    "machineTranslationEndpoint": {
+      "type": "string",
+      "title": "Machine translation endpoint",
+      "description": "DeepL-compatible /v2/translate endpoint. Used only by the explicit Translate missing action. The first request to a new host asks for permission.",
+      "default": "https://api-free.deepl.com/v2/translate"
+    }
+  }
+}

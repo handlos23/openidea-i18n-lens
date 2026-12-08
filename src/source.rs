@@ -75,6 +75,20 @@ pub fn reference_at(refs: &[SourceReference], cursor: usize) -> Option<&SourceRe
         .find(|reference| reference.start <= cursor && cursor <= reference.end)
 }
 
+/// Split `common:button.save` into namespace and key. A colon in an ordinary
+/// dotted key is left alone.
+pub fn split_namespace_for_edit(value: &str) -> (Option<&str>, &str) {
+    if let Some((namespace, key)) = value.split_once(':')
+        && !namespace.is_empty()
+        && namespace
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+    {
+        return (Some(namespace), key);
+    }
+    (None, value)
+}
+
 fn skip_line_comment(text: &str, start: usize) -> usize {
     text[start..]
         .find('\n')
