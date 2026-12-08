@@ -1,0 +1,37 @@
+id = "handlos23.i18n-lens"
+name = "i18n Lens"
+version = "0.1.0"
+description = """i18n Lens brings i18next and vue-i18n translation-key tools to OpenIDEA.
+
+- Complete nested keys from JSON locale files while typing in t(), $t(), i18n.t() or <Trans i18nKey>.
+- Hover a key to see its translations in every detected locale.
+- Go to Definition jumps to the key in its JSON locale file.
+- Warn when a statically referenced key is missing from every locale.
+- Understands locales/, i18n/, lang/, translations/ and similar conventional directories, including public/locales/<locale>/<namespace>.json.
+- Caches the locale index for a few seconds and provides a manual Refresh Translation Index command.
+
+v0.1 supports JSON language packs, dot-separated nested keys, and JavaScript, TypeScript, JSX/TSX, Vue and Svelte files. It does not modify locale files, send data over the network, run processes or request editor-write access."""
+authors = ["handlos23"]
+license = "MIT"
+change-notes = """0.1.0 — Initial release: JSON locale indexing, key completion, translation hover, Go to Definition, missing-key diagnostics, namespace prefixes and a manual index-refresh command."""
+categories = ["tools"]
+icon = "icon.svg"
+engines.openidea = "^1.4"
+wasm = "dist/plugin.wasm"
+activation = ["on-command:*"]
+
+[capabilities]
+required = ["project.read"]
+
+[[contributes.providers]]
+kinds = ["completion", "definition", "hover", "diagnostics"]
+languages = ["javascript", "typescript", "javascriptreact", "typescriptreact", "vue", "svelte"]
+
+[[contributes.commands]]
+id = "refresh"
+title = "i18n Lens: Refresh Translation Index"
+category = "i18n Lens"
+
+[[contributes.menus]]
+menu = "tools"
+command = "refresh"
